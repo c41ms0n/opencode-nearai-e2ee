@@ -1,0 +1,74 @@
+{
+  "name": "opencode-nearai-e2ee",
+  "version": "0.1.0",
+  "description": "NEAR AI confidential inference for opencode: attestation, E2EE, optional OHTTP, fail-closed response verification",
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./server": "./src/server.ts",
+    "./tui": "./src/tui.ts"
+  },
+  "license": "Apache-2.0",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@ai-sdk/openai-compatible": "^2.0.96",
+    "@nearai/inference-sdk": "^0.5.0"
+  },
+  "peerDependencies": {
+    "@opencode-ai/plugin": "*",
+    "@opencode/plugin": "^2.0.30",
+    "@opentui/core": ">=0.5.0",
+    "@opentui/solid": ">=0.5.0",
+    "solid-js": "^1.9.0"
+  },
+  "devDependencies": {
+    "@opencode-ai/plugin": "^1.18.27",
+    "@opencode/plugin": "^2.0.30",
+    "@opentui/core": "^0.5.17",
+    "@opentui/solid": "^0.5.17",
+    "solid-js": "^1.9.0",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE",
+    "NOTICE",
+    "docs"
+  ],
+  "peerDependenciesMeta": {
+    "@opencode-ai/plugin": {
+      "optional": true
+    },
+    "@opencode/plugin": {
+      "optional": true
+    },
+    "@opentui/core": {
+      "optional": true
+    },
+    "@opentui/solid": {
+      "optional": true
+    },
+    "solid-js": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "opencode": ">=1.19.1 <2 || >=2.0.30"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "nearai",
+    "provider",
+    "privacy",
+    "confidential-computing",
+    "attestation",
+    "e2ee"
+  ]
+}

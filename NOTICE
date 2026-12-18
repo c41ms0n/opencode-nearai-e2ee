@@ -1,0 +1,3 @@
+opencode-nearai-e2ee
+src/tui.ts and the guard/status architecture are adapted from
+tinfoilsh/opencode-provider (Apache-2.0), https://github.com/tinfoilsh/opencode-provider
