@@ -31,9 +31,27 @@ details") shows the full report.
 | `src/index.ts` | Server half: OpenCode 2 `setup()` and a minimal 1.x hook set |
 | `src/tui.ts` | TUI half: sidebar panel and `/nearai` (adapted from Tinfoil's, Apache-2.0) |
 | `src/server.ts` | OpenCode 2 local-plugin entry |
+| `scripts/` | `npm run docs` (regenerate `docs/models.md`), `npm run catalog:check` (compare the catalog with the live API) |
+| `.github/` | CI, weekly catalog check, tag-triggered release, Dependabot |
 
 Server and TUI run in different processes; the TUI only renders what the server published and
 never attests by itself.
+
+## Automation (`.github/`)
+
+| Workflow | When | What it does |
+| --- | --- | --- |
+| `ci.yml` | push to `main`, pull requests | `npm ci`, `npm run check` (typecheck against the real opencode types), `npm test`, fails if `docs/models.md` is stale, `npm pack --dry-run`; Node 22 and 24 |
+| `catalog-drift.yml` | Mondays 06:17 UTC, manual | Compares `src/catalog.ts` with the public `GET /v1/models` (no key) and opens or updates a `catalog-drift` issue listing new, removed, deprecated and repriced models. It cannot detect **privacy-tier** changes (the API has no tier field), so the issue tells you to check new models on near.ai/models by hand |
+| `release.yml` | tag `v*` | Checks the tag against `package.json`, runs checks and tests, `npm publish --provenance` (a hyphenated version such as `0.2.0-rc.1` goes to the `next` tag), creates a GitHub release |
+| `dependabot.yml` | weekly / monthly | npm and Actions updates. Majors of `@ai-sdk/openai-compatible` (must match opencode's) and `@types/node` (Node 22/24) are ignored |
+
+Before the first release: set `repository` (and `homepage`, `bugs`) in `package.json`, since npm provenance
+requires it and `release.yml` stops without it, and add the `NPM_TOKEN` repository secret.
+
+Checked locally: `actionlint` is clean, the catalog check was run against a mock server for all three
+outcomes (no drift, drift, check failed), and `npm ci` + typecheck + tests pass on Node 22. Not run on GitHub,
+and not run on Node 24. The actions are pinned to major versions (`@v4`), not commit SHAs.
 
 ## Mapping to issue anomalyco/opencode#71548
 
@@ -43,7 +61,7 @@ never attests by itself.
 | OHTTP independent of E2EE | `NEARAI_OHTTP=1` |
 | TEE attestation before sending | `client.verify(model)` precedes every send |
 | Response verification | `verifyResponse(id)` before the response is released |
-| Official SDK, custom transport | `options.fetch` via the `sdk` hook; no `http.request`/`http.response` hooks needed |
+| Official SDK, custom transport | `options.fetch` via the `sdk` hook, the same route as Tinfoil's plugin |
 | No silent downgrade | Sentinel base URL; `model.request` hook refuses the native route; foreign hosts and non-chat paths refused |
 | No unverified response / tool calls | `strict` buffers, verifies, then releases |
 | Fail closed | Errors surface as `NEAR AI: refusing ...`; the `retry` hook stops retries |
@@ -52,7 +70,7 @@ Not done here (belongs in models.dev): deployment capability metadata (issue sec
 
 ## Verified vs. not verified
 
-- `npm test`: 28 tests (guard with a stub client including tier policy, status tracker, catalog counts,
+- `npm test`: 34 tests (guard with a stub client including tier policy, status tracker, catalog counts,
   generated-doc drift check). Passing.
 - `tsc --noEmit` is clean against the real `@opencode-ai/plugin`, `@opencode/plugin`,
   `@opentui/*` and `@nearai/inference-sdk` 0.5.0 types, including `tui.ts`.

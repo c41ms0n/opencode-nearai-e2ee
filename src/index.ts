@@ -26,7 +26,8 @@ export type { NearStatus } from "./status.ts"
  *   attestation (gateway + model) -> E2EE to the attested model [-> OHTTP]
  *   -> signature verification of every response, before opencode sees it.
  *
- * Fails closed. There is no configuration that turns E2EE off.
+ * Fails closed. A model that supports E2EE always gets it; gateway-only tiers (no model
+ * attestation, so no E2EE possible) are refused unless NEARAI_ALLOW_TIERS opts into them.
  *
  * Environment:
  *   NEARAI_API_KEY                    key for headless use (else `opencode auth login`)

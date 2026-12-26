@@ -1,0 +1,58 @@
+name: Release
+
+# Push a tag such as v0.2.0 to publish to npm and create a GitHub release.
+# Needs the repository secret NPM_TOKEN, and `repository` set in package.json (npm provenance).
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+          cache: npm
+
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+
+      - name: Tag matches package.json, and package.json names its repository
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pkg=$(node -p "require('./package.json').version")
+          if [ "$tag" != "$pkg" ]; then
+            echo "::error::Tag v$tag does not match package.json version $pkg."
+            exit 1
+          fi
+          node -e "if (!require('./package.json').repository) { console.error('::error::package.json has no repository field, which npm provenance requires.'); process.exit(1) }"
+
+      - name: Publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          # A version with a hyphen (0.2.0-rc.1) goes to the "next" dist-tag instead of "latest".
+          case "$GITHUB_REF_NAME" in
+            *-*) npm publish --provenance --access public --tag next ;;
+            *)   npm publish --provenance --access public ;;
+          esac
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$GITHUB_REF_NAME" in
+            *-*) flag="--prerelease" ;;
+            *)   flag="" ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" --generate-notes --verify-tag $flag

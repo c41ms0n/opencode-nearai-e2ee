@@ -1,9 +1,9 @@
 # Review against anomalyco/opencode#71548
 
 Issue: "Standardized Confidential Inference Providers: E2EE, OHTTP, Attestation and
-OpenRouter/HuggingFace-compatible Model Metadata". It was closed as not planned on 2026-12-16 with
-the suggestion to try a provider plugin and to open a narrow issue for any concrete plugin-API gap.
-This plugin is that attempt, for NEAR AI only. Section numbers are the issue's.
+OpenRouter/HuggingFace-compatible Model Metadata". Everything below is checked against the issue text
+written by its author (sections 1 to 6 and the two security sections); no comment in the thread was used.
+This plugin covers NEAR AI only. Section numbers are the issue's.
 
 ## Sections 2, 3 and 5: runtime behaviour
 
@@ -13,7 +13,7 @@ This plugin is that attempt, for NEAR AI only. Section numbers are the issue's.
 | 2. OHTTP, independent of E2EE | done (`NEARAI_OHTTP=1`, Ed25519 only, applies to both clients) | `index.ts` |
 | 2. TEE + remote attestation | Gateway and model attestation via the SDK, per model, before the first byte. No deployment/image policy yet, so the report says "approved measurements: not enforced" | `guard.ts`, `status.ts` |
 | 2. Response verification | done: signature checked before the response is released (`strict`) | `guard.ts` |
-| 3. Official SDK, custom transport | done through the `sdk` hook with a guarded `fetch`; `http.request`/`http.response` were not needed | `index.ts` |
+| 3. Official SDK, custom transport | done through the `sdk` hook with a guarded `fetch` (the same route as Tinfoil's plugin); no other plugin hook was evaluated | `index.ts` |
 | 5. No silent downgrade | done: sentinel base URL, foreign hosts and non-chat paths refused, E2EE-to-gateway-only change requires `NEARAI_ALLOW_TIERS` | `guard.ts`, `tier.ts` |
 | 5. No payload before verification | done: classification uses attestation only; no prompt is sent to a tier that is not allowed | `guard.ts` |
 | 5. No unverified response or tool call | done in `strict`; `deferred` is weaker and opt-in | `guard.ts` |
@@ -114,7 +114,9 @@ the provider id `nearai` used by the plugin is confirmed. NEAR AI's `/v1/models`
 so a sync for that provider can be generated from it. It has no field for the privacy tier, which exists
 only on the catalog page, so the tier cannot be synced and has to come from the confidentiality block.
 
-## Plugin API observations (for a narrow follow-up issue)
+## Plugin API observations
+
+Candidates for a short, separate issue if one is wanted.
 
 From reading Tinfoil's plugin and its comments, and from type-checking against `@opencode/plugin`. None of
 this was reproduced in a running opencode.
