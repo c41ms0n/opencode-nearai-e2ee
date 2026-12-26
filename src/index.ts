@@ -7,9 +7,11 @@ import {
   BLOCKED_RESPONSE,
   SENTINEL_BASE_URL,
   createGuardedFetch,
+  type ClientKind,
   type ResponseVerification,
   type VerifiedClient,
 } from "./guard.ts"
+import { describePolicy, gatewayOnlyTier, parsePolicy } from "./tier.ts"
 import { HELP_URL, StatusTracker } from "./status.ts"
 
 export type { NearStatus } from "./status.ts"
@@ -28,6 +30,9 @@ export type { NearStatus } from "./status.ts"
  *
  * Environment:
  *   NEARAI_API_KEY                    key for headless use (else `opencode auth login`)
+ *   NEARAI_ALLOW_TIERS                "tee" (default) | any of tee,3p-tee,incognito. Models in a
+ *                                     tier that is not allowed are refused before anything is sent.
+ *                                     3p-tee and incognito have no end-to-end encryption to the model.
  *   NEARAI_OHTTP=1                    also encapsulate requests in OHTTP (Ed25519 only)
  *   NEARAI_RESPONSE_VERIFICATION      "strict" (default) | "deferred"  (see guard.ts)
  *   NEARAI_DEBUG=1                    log to stderr
@@ -56,43 +61,51 @@ const mode = (): ResponseVerification =>
 const ohttp = () => process.env["NEARAI_OHTTP"] === "1"
 
 // One tracker per process: it publishes what this process verified for the TUI half.
-let tracker: StatusTracker | undefined
-const status = () => (tracker ??= new StatusTracker({ ohttp: ohttp(), mode: mode(), debug }))
+const policy = () => parsePolicy(process.env["NEARAI_ALLOW_TIERS"])
 
-// One verified client per API key. Failures are not cached: a later request retries.
+let tracker: StatusTracker | undefined
+const status = () =>
+  (tracker ??= new StatusTracker({ ohttp: ohttp(), mode: mode(), policy: describePolicy(policy()), debug }))
+
+// One verified client per API key and kind. Failures are not cached: a later request retries.
 const clients = new Map<string, Promise<VerifiedClient>>()
 
-const clientFor = (apiKey: string | undefined): Promise<VerifiedClient> => {
+const clientFor = (apiKey: string | undefined, kind: ClientKind): Promise<VerifiedClient> => {
   if (!apiKey) {
     return Promise.reject(
       new Error(`${BLOCKED} No NEAR AI API key. Run \`opencode auth login\` or set NEARAI_API_KEY.`),
     )
   }
-  let client = clients.get(apiKey)
+  const key = `${kind}:${apiKey}`
+  let client = clients.get(key)
   if (!client) {
     client = import("@nearai/inference-sdk/node").then(
       ({ InferenceClient }) =>
         new InferenceClient({
           apiKey,
-          // Not configurable: confidential inference without E2EE is the thing
-          // issue #71548 says must never happen silently.
-          e2ee: true,
+          // "e2ee" encrypts Chat to an attested model. It is only ever used for models
+          // the SDK reports as having model attestation (the Private TEE tier). The
+          // "gateway" client is used only when the user's tier policy allows a
+          // gateway-only model; the guard never switches to it by itself.
+          e2ee: kind === "e2ee",
           ohttp: ohttp(),
         }) as unknown as VerifiedClient,
     )
-    client.catch(() => clients.delete(apiKey))
-    clients.set(apiKey, client)
+    client.catch(() => clients.delete(key))
+    clients.set(key, client)
   }
   return client
 }
 
 const guardFor = (apiKey: () => string | undefined) =>
   createGuardedFetch({
-    getClient: () => clientFor(apiKey()),
+    getClient: (kind) => clientFor(apiKey(), kind),
+    policy: policy(),
+    gatewayOnlyTier,
     mode: mode(),
-    onAttested: (model, result) => {
-      debug(`attested ${model}`)
-      status().attested(model, result)
+    onAttested: (model, result, tier) => {
+      debug(`attested ${model} (${tier})`)
+      status().attested(model, result, tier)
     },
     onVerified: (info) => {
       debug(`verified ${info.signatureKind ?? "?"} signature for ${info.id}`)

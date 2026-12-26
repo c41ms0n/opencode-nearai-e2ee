@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { mkdir, rename, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
+import { TIER_LABEL, TIER_NOTE, type Tier } from "./tier.ts"
 
 /**
  * The server half (the process that owns the verified client and blocks
@@ -10,7 +11,7 @@ import { dirname, join } from "node:path"
  * fails closed would be worse than no sidebar. Same contract as Tinfoil's.
  */
 
-export const STATUS_VERSION = 1
+export const STATUS_VERSION = 2
 
 export const statusPath = (env: Record<string, string | undefined> = process.env) =>
   join(env["XDG_STATE_HOME"] || join(homedir(), ".local", "state"), "opencode", "nearai-status.json")
@@ -34,6 +35,10 @@ export type NearStatus = {
   guarded: boolean
   reason?: string
   model?: string
+  /** Privacy tier of the last attested model (a property of its deployment). */
+  tier?: Tier
+  /** True only for the `tee` tier: the request is encrypted to the attested model. */
+  e2ee: boolean
   signatureKind?: string
   /** Pre-rendered report, so the TUI never needs the SDK to display detail. */
   report: string[]
@@ -60,6 +65,9 @@ type Snapshot = {
   state: NearState
   reason?: string
   model?: string
+  tier?: Tier
+  /** Human-readable allowed tiers, e.g. "Private TEE". */
+  policy?: string
   attested?: Attested
   lastResponse?: { id: string; signatureKind?: string; at: number }
   ohttp: boolean
@@ -84,7 +92,10 @@ export function summary(s: Snapshot): string {
     return `NEAR AI unverified [!] ${s.reason ?? "verification failed"} Requests are blocked. See ${HELP_URL}`
   }
   if (s.state === "idle") return "NEAR AI: waiting for the first request"
-  return `NEAR AI verified [✓] ${s.model ?? "unknown model"}`
+  const model = s.model ?? "unknown model"
+  if (s.tier === "3p-tee") return `NEAR AI gateway verified [~] ${model} (${TIER_LABEL["3p-tee"]}, not E2EE)`
+  if (s.tier === "incognito") return `NEAR AI gateway verified [!] ${model} (${TIER_LABEL.incognito}, NOT confidential at the model)`
+  return `NEAR AI verified [✓] ${model}`
 }
 
 /** The full document, as `/nearai` renders it. */
@@ -104,16 +115,22 @@ export function renderReport(s: Snapshot): string[] {
     summary(s),
     "",
     "What this means",
-    "  Message contents and tool fields are encrypted on this machine to the",
-    "  attested model deployment, and each response's signature is checked",
-    "  before opencode sees it. Headers, the model name and request",
-    "  parameters are not encrypted.",
+    ...(s.tier && s.tier !== "tee"
+      ? [`  ${TIER_NOTE[s.tier]}`, "  The gateway's response signature is still verified before opencode sees it."]
+      : [
+          "  Message contents and tool fields are encrypted on this machine to the",
+          "  attested model deployment, and each response's signature is checked",
+          "  before opencode sees it. Headers, the model name and request",
+          "  parameters are not encrypted.",
+        ]),
     ...(s.ohttp
       ? ["  OHTTP is on: the gateway sees the request without your network identity."]
       : ["  OHTTP is off: the gateway sees your network address."]),
     "",
     "Policy",
-    "  E2EE: required (not configurable)",
+    `  Privacy tier of this model: ${s.tier ? TIER_LABEL[s.tier] : "unknown"}`,
+    `  Allowed tiers: ${s.policy ?? "Private TEE"}`,
+    `  E2EE to the model: ${s.tier === "tee" ? "yes" : "no (not available for this tier)"}`,
     `  OHTTP: ${s.ohttp ? "on" : "off"}`,
     `  Response verification: ${s.mode}`,
     "",
@@ -150,17 +167,20 @@ export class StatusTracker {
   #guarded = false
   #reason: string | undefined
   #model: string | undefined
+  #tier: Tier | undefined
   #attested: Attested | undefined
   #last: { id: string; signatureKind?: string; at: number } | undefined
   #heartbeat: ReturnType<typeof setInterval> | undefined
   readonly #path: string
   readonly #ohttp: boolean
   readonly #mode: string
+  readonly #policy: string
   readonly #debug: (text: string) => void
 
-  constructor(options: { ohttp: boolean; mode: string; path?: string; debug?: (text: string) => void }) {
+  constructor(options: { ohttp: boolean; mode: string; policy?: string; path?: string; debug?: (text: string) => void }) {
     this.#ohttp = options.ohttp
     this.#mode = options.mode
+    this.#policy = options.policy ?? "Private TEE"
     this.#path = options.path ?? statusPath()
     this.#debug = options.debug ?? (() => {})
   }
@@ -170,6 +190,8 @@ export class StatusTracker {
       state: this.#state,
       reason: this.#reason,
       model: this.#model,
+      tier: this.#tier,
+      policy: this.#policy,
       attested: this.#attested,
       lastResponse: this.#last,
       ohttp: this.#ohttp,
@@ -181,6 +203,8 @@ export class StatusTracker {
       guarded: this.#guarded,
       ...(this.#reason ? { reason: this.#reason } : {}),
       ...(this.#model ? { model: this.#model } : {}),
+      ...(this.#tier ? { tier: this.#tier } : {}),
+      e2ee: this.#state === "verified" && this.#tier === "tee",
       ...(this.#last?.signatureKind ? { signatureKind: this.#last.signatureKind } : {}),
       report: renderReport(base),
       at: Date.now(),
@@ -197,10 +221,11 @@ export class StatusTracker {
     void this.publish()
   }
 
-  attested(model: string, result: unknown) {
+  attested(model: string, result: unknown, tier: Tier) {
     this.#state = "verified"
     this.#reason = undefined
     this.#model = model
+    this.#tier = tier
     this.#attested = (result && typeof result === "object" ? result : {}) as Attested
     void this.publish()
   }

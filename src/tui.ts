@@ -6,6 +6,7 @@
 import type { TuiPluginApi, TuiPluginModule } from "@opencode-ai/plugin/tui"
 import type { Context, Definition } from "@opencode/plugin/tui/plugin"
 import { HELP_URL, STATUS_VERSION, statusPath, type NearStatus } from "./status.ts"
+import { TIER_LABEL } from "./tier.ts"
 import { watch, type FSWatcher } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { basename, dirname } from "node:path"
@@ -44,6 +45,8 @@ type View =
   | { kind: "unknown" }
   | { kind: "idle"; status: NearStatus }
   | { kind: "verified"; status: NearStatus }
+  /** Gateway verified, but the model is not in NEAR's TEE tier: no E2EE to the model. */
+  | { kind: "limited"; status: NearStatus }
   | { kind: "unverified"; status: NearStatus }
   /**
    * The enclave may be perfectly verified and yet opencode is not routing this
@@ -84,7 +87,10 @@ const read = async (): Promise<View> => {
     if (!isRunning(raw.pid)) return { kind: "unknown" }
     if (!raw.guarded) return { kind: "unprotected", status: raw }
     if (raw.state === "idle") return { kind: "idle", status: raw }
-    return raw.state === "verified" ? { kind: "verified", status: raw } : { kind: "unverified", status: raw }
+    if (raw.state === "verified") {
+      return raw.tier && raw.tier !== "tee" ? { kind: "limited", status: raw } : { kind: "verified", status: raw }
+    }
+    return { kind: "unverified", status: raw }
   } catch {
     // No file yet (server still attesting), or unreadable. Either way we do not
     // know, and saying so is the honest render.
@@ -330,7 +336,11 @@ const plugin = {
           const headline =
             current.kind === "verified"
               ? `NEAR AI ${MARK_OK} encrypted`
-              : current.kind === "unverified"
+              : current.kind === "limited"
+                ? current.status.tier === "3p-tee"
+                  ? "NEAR AI ~ gateway only"
+                  : `NEAR AI ${MARK_BAD} not confidential`
+                : current.kind === "unverified"
                 ? `NEAR AI ${MARK_BAD} UNVERIFIED`
                 : current.kind === "unprotected"
                   ? `NEAR AI ${MARK_BAD} NOT PROTECTED`
@@ -340,7 +350,9 @@ const plugin = {
           const detail =
             current.kind === "verified"
               ? `  ${current.status.model ?? "unknown"} · ${current.status.signatureKind ?? "attested"}`
-              : current.kind === "unverified"
+              : current.kind === "limited"
+                ? `  ${current.status.model ?? "unknown"} · ${current.status.tier ? TIER_LABEL[current.status.tier] : "?"}`
+                : current.kind === "unverified"
                 ? "  requests blocked"
                 : current.kind === "unprotected"
                   ? "  not routed through NEAR AI"
@@ -352,7 +364,9 @@ const plugin = {
               ? theme.success
               : current.kind === "unknown" || current.kind === "idle"
                 ? theme.muted
-                : theme.error
+                : current.kind === "limited" && current.status.tier === "3p-tee"
+                  ? theme.text
+                  : theme.error
 
           return [jsx("text", { fg, children: headline }), jsx("text", { fg: theme.muted, children: detail })]
         },

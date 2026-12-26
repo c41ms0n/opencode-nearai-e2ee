@@ -12,7 +12,8 @@
   "license": "Apache-2.0",
   "scripts": {
     "check": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test test/*.test.ts"
+    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "docs": "node --experimental-strip-types scripts/gen-docs.ts"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^2.0.96",
@@ -36,10 +37,10 @@
   },
   "files": [
     "src",
+    "docs",
     "README.md",
     "LICENSE",
-    "NOTICE",
-    "docs"
+    "NOTICE"
   ],
   "peerDependenciesMeta": {
     "@opencode-ai/plugin": {

@@ -39,7 +39,7 @@ test("idle -> verified -> failed -> verified, always published atomically", asyn
   assert.equal(s.guarded, true)
   assert.equal(s.pid, process.pid)
 
-  t.attested("m1", attested)
+  t.attested("m1", attested, "tee")
   t.responseVerified({ id: "chatcmpl-1", signatureKind: "provider_tee" })
   await t.publish()
   s = await read()
@@ -56,7 +56,7 @@ test("idle -> verified -> failed -> verified, always published atomically", asyn
   assert.match(s.reason!, /measurement mismatch/)
   assert.match(s.report[0]!, /unverified/)
 
-  t.attested("m2", attested)
+  t.attested("m2", attested, "tee")
   await t.publish()
   s = await read()
   assert.equal(s.state, "verified")
@@ -75,4 +75,28 @@ test("report is honest about what E2EE does not cover and tolerates missing fiel
   assert.match(text, /Headers, the model name and request/)
   assert.match(text, /OHTTP is off/)
   assert.match(text, /none reported/)
+})
+
+test("a gateway-only tier is reported plainly and never as encrypted", async () => {
+  const { t, read } = await tracker()
+  t.installGuard()
+  t.attested("openai/gpt-5.5", { gateway: attested.gateway, models: [], verifiedAt: 1 }, "incognito")
+  await t.publish()
+  const s = await read()
+  assert.equal(s.tier, "incognito")
+  assert.equal(s.e2ee, false)
+  assert.match(s.report[0]!, /NOT confidential at the model/)
+  const text = s.report.join("\n")
+  assert.match(text, /plaintext/)
+  assert.match(text, /E2EE to the model: no/)
+  t.dispose()
+})
+
+test("a tee tier reports E2EE yes", async () => {
+  const { t, read } = await tracker()
+  t.attested("z-ai/glm-5.3-flash", attested, "tee")
+  await t.publish()
+  const s = await read()
+  assert.equal(s.e2ee, true)
+  assert.match(s.report.join("\n"), /E2EE to the model: yes/)
 })

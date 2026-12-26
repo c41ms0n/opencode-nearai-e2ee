@@ -13,8 +13,15 @@
  *    and only then is it released (so no tool call can run on unverified text);
  *  - everything that cannot be verified is an error, never a fallback.
  *
- * This module knows nothing about opencode; the client is injected.
+ * Privacy tiers (issue section 4: capabilities belong to the deployment, not the
+ * model): E2EE is only possible for models with NEAR model attestation. For the
+ * others (third-party TEE, Incognito) the plugin refuses unless the user's tier
+ * policy explicitly allows them, and then it uses a Gateway-verified, non-E2EE
+ * client and says so. It never downgrades on its own.
+ *
+ * This module knows nothing about opencode; the clients are injected.
  */
+import { TIER_LABEL, TIER_NOTE, TIERS, describePolicy, type Tier } from "./tier.ts"
 
 export const BLOCKED = "NEAR AI: refusing to send this request."
 export const BLOCKED_RESPONSE = "NEAR AI: refusing to use this response."
@@ -44,13 +51,20 @@ export interface VerifiedClient {
  */
 export type ResponseVerification = "strict" | "deferred"
 
+/** `e2ee`: encrypts Chat to an attested model. `gateway`: Gateway-verified, no model E2EE. */
+export type ClientKind = "e2ee" | "gateway"
+
 export interface GuardOptions {
-  getClient: () => Promise<VerifiedClient>
+  getClient: (kind: ClientKind) => Promise<VerifiedClient>
+  /** Tiers the user has allowed. Anything else is refused before a prompt is sent. */
+  policy: ReadonlySet<Tier>
+  /** Tier to assume for a model with no NEAR model attestation (3P TEE or Incognito). */
+  gatewayOnlyTier: (model: string) => Tier
   mode?: ResponseVerification
   /** Called with the verdict after each verified response (status UI, logs). */
   onVerified?: (info: { id: string; signatureKind?: string }) => void
-  /** Called with the SDK's attestation result each time `verify(model)` succeeds. */
-  onAttested?: (model: string, result: unknown) => void
+  /** Called with the SDK's attestation result each time a model is attested. */
+  onAttested?: (model: string, result: unknown, tier: Tier) => void
   onBlocked?: (reason: string) => void
 }
 
@@ -149,31 +163,63 @@ export function createGuardedFetch(options: GuardOptions): typeof fetch {
     }
   }
 
+  const hasModelAttestation = (result: unknown) => {
+    const models = (result as { models?: unknown } | null | undefined)?.models
+    return Array.isArray(models) && models.length > 0
+  }
+
   return async (input, init) => {
-    let client: VerifiedClient
+    // Host and path are checked before any network call.
+    let gateway: VerifiedClient
     try {
-      client = await options.getClient()
+      gateway = await options.getClient("gateway")
     } catch (error) {
       throw block(BLOCKED, message(error), error)
     }
+    try {
+      retarget(input, gateway.getBaseUrl())
+    } catch (error) {
+      options.onBlocked?.(message(error))
+      throw error
+    }
 
-    const target = retarget(input, client.getBaseUrl())
-
-    // Attest before sending anything: the SDK reuses its cache (60 min by
-    // default), so this is a no-op after the first request per model.
+    // The model decides the tier, so a request without one cannot be classified.
     const model = modelOf(init?.body)
-    if (model) {
+    if (!model) throw block(BLOCKED, "The request has no model id, so its privacy tier cannot be determined.")
+
+    // Classify with attestation only; no prompt has been sent at this point.
+    let probe: unknown
+    try {
+      probe = await gateway.verify(model)
+    } catch (error) {
+      if (isAbort(error)) throw error
+      throw block(BLOCKED, `Attestation failed for ${model}: ${message(error)}`, error)
+    }
+
+    // The SDK's attestation is authoritative: model attestation present means the
+    // NEAR TEE tier. The catalog only labels what is left over.
+    const tier: Tier = hasModelAttestation(probe) ? "tee" : options.gatewayOnlyTier(model)
+    if (!options.policy.has(tier)) {
+      throw block(
+        BLOCKED,
+        `${model} is ${TIER_LABEL[tier]}. ${TIER_NOTE[tier]} Allowed tiers: ${describePolicy(options.policy)}. ` +
+          `To use it anyway, set NEARAI_ALLOW_TIERS to include "${tier}" (tiers: ${TIERS.join(", ")}).`,
+      )
+    }
+
+    let client = gateway
+    let attested = probe
+    if (tier === "tee") {
       try {
-        // Not `onAttested?.(model, await client.verify(model))`: optional chaining
-        // skips evaluating the arguments when the callback is absent, which would
-        // silently skip attestation.
-        const attested = await client.verify(model)
-        options.onAttested?.(model, attested)
+        client = await options.getClient("e2ee")
+        attested = await client.verify(model)
       } catch (error) {
         if (isAbort(error)) throw error
         throw block(BLOCKED, `Attestation failed for ${model}: ${message(error)}`, error)
       }
     }
+    options.onAttested?.(model, attested, tier)
+    const target = retarget(input, client.getBaseUrl())
 
     let response: Response
     try {
