@@ -1,4 +1,4 @@
-import { test } from "node:test"
+import { test } from "bun:test"
 import assert from "node:assert/strict"
 import { mkdtemp, readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -99,4 +99,21 @@ test("a tee tier reports E2EE yes", async () => {
   const s = await read()
   assert.equal(s.e2ee, true)
   assert.match(s.report.join("\n"), /E2EE to the model: yes/)
+})
+
+test("publishes are serialized: the file always ends in the latest state, never a stale snapshot", async () => {
+  const { t, read } = await tracker()
+  t.installGuard()
+  for (let i = 0; i < 60; i++) {
+    // Each call starts its own un-awaited publish, as the guard's callbacks do.
+    t.attested(`first-${i}`, attested, "tee")
+    t.blocked(`failure ${i}`)
+    t.attested(`last-${i}`, attested, "incognito")
+    await t.publish()
+    const s = await read()
+    assert.equal(s.model, `last-${i}`)
+    assert.equal(s.state, "verified")
+    assert.equal(s.tier, "incognito")
+  }
+  t.dispose()
 })

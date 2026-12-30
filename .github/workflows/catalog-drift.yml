@@ -15,28 +15,30 @@ permissions:
 jobs:
   drift:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 22
-          cache: npm
+          persist-credentials: false
 
-      - run: npm ci
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: latest
 
+      - run: bun install --frozen-lockfile
+
+      # Exit codes of the script: 0 no drift, 1 drift (report in catalog-drift.md), 2 the check broke.
       - name: Compare with the live catalog
         id: check
         run: |
           set +e
-          node --experimental-strip-types scripts/check-catalog.ts
+          bun scripts/check-catalog.ts
           echo "code=$?" >> "$GITHUB_OUTPUT"
 
-      # Exit code 2 means the check itself broke (API unreachable or its shape changed).
       - name: Fail if the check could not run
-        if: steps.check.outputs.code == '2'
+        if: steps.check.outputs.code != '0' && steps.check.outputs.code != '1'
         run: |
-          echo "::error::The catalog check could not run. See the previous step."
+          echo "::error::The catalog check could not run (exit code ${{ steps.check.outputs.code }}). See the previous step."
           exit 1
 
       - name: Open or update the drift issue
@@ -44,6 +46,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          test -s catalog-drift.md || { echo "::error::Drift was reported but catalog-drift.md is missing."; exit 1; }
           gh label create catalog-drift --color FBCA04 --description "NEAR AI model catalog changed" --force
           existing=$(gh issue list --label catalog-drift --state open --json number --jq '.[0].number // empty')
           if [ -n "$existing" ]; then

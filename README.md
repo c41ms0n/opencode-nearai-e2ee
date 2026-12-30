@@ -26,32 +26,61 @@ details") shows the full report.
 |---|---|
 | `src/guard.ts` | Fail-closed transport: attest -> classify tier -> apply policy -> send -> verify -> release. Knows nothing about opencode |
 | `src/tier.ts` | Privacy tiers (Private TEE / 3P TEE / Incognito) and the `NEARAI_ALLOW_TIERS` policy |
-| `src/catalog.ts` | Snapshot of all 65 catalog models; `src/modelsdoc.ts` renders `docs/models.md` from it (`npm run docs`) |
+| `src/catalog.ts` | Snapshot of all 65 catalog models; `src/modelsdoc.ts` renders `docs/models.md` from it (`bun run docs`) |
 | `src/status.ts` | Status tracker + report text; publishes `~/.local/state/opencode/nearai-status.json` |
 | `src/index.ts` | Server half: OpenCode 2 `setup()` and a minimal 1.x hook set |
 | `src/tui.ts` | TUI half: sidebar panel and `/nearai` (adapted from Tinfoil's, Apache-2.0) |
 | `src/server.ts` | OpenCode 2 local-plugin entry |
-| `scripts/` | `npm run docs` (regenerate `docs/models.md`), `npm run catalog:check` (compare the catalog with the live API) |
+| `scripts/` | `bun run docs` (regenerate `docs/models.md`), `bun run catalog:check` (compare the catalog with the live API) |
 | `.github/` | CI, weekly catalog check, tag-triggered release, Dependabot |
 
 Server and TUI run in different processes; the TUI only renders what the server published and
 never attests by itself.
 
+## Runtime and development: Bun only
+
+The plugin runs inside opencode, which runs on Bun, so everything here (tests, scripts, CI, release) uses
+Bun and nothing needs Node.js:
+
+```bash
+bun install            # bun.lock is the lockfile
+bun run check          # tsc --noEmit against the real opencode plugin types
+bun test               # bun:test
+bun run docs           # regenerate docs/models.md from src/catalog.ts
+bun run catalog:check  # compare the catalog with the live NEAR AI model list
+```
+
+`engines.bun` is `>=1.5.0`: that is the version this was developed and tested on, not a measured minimum.
+`@nearai/inference-sdk` 0.5.0 declares `engines.node >= 24.22.1`. That field is not enforced under Bun,
+and `test/sdk-smoke.test.ts` constructs the real SDK clients (E2EE, gateway-only, OHTTP) under Bun on every
+CI run. It does **not** exercise the network path (attestation, E2EE, response receipts) under Bun: nothing
+here has been run against the live gateway.
+
 ## Automation (`.github/`)
+
+Everything runs on the **latest Bun** (`oven-sh/setup-bun` with `bun-version: latest`). Actions are pinned
+to full commit SHAs with the release tag in a trailing comment; Dependabot updates both together.
 
 | Workflow | When | What it does |
 | --- | --- | --- |
-| `ci.yml` | push to `main`, pull requests | `npm ci`, `npm run check` (typecheck against the real opencode types), `npm test`, fails if `docs/models.md` is stale, `npm pack --dry-run`; Node 22 and 24 |
-| `catalog-drift.yml` | Mondays 06:17 UTC, manual | Compares `src/catalog.ts` with the public `GET /v1/models` (no key) and opens or updates a `catalog-drift` issue listing new, removed, deprecated and repriced models. It cannot detect **privacy-tier** changes (the API has no tier field), so the issue tells you to check new models on near.ai/models by hand |
-| `release.yml` | tag `v*` | Checks the tag against `package.json`, runs checks and tests, `npm publish --provenance` (a hyphenated version such as `0.2.0-rc.1` goes to the `next` tag), creates a GitHub release |
-| `dependabot.yml` | weekly / monthly | npm and Actions updates. Majors of `@ai-sdk/openai-compatible` (must match opencode's) and `@types/node` (Node 22/24) are ignored |
+| `ci.yml` | push to `main`, pull requests | `bun install --frozen-lockfile`, `bun run check`, `bun test`, fails if `docs/models.md` is stale, and fails if `bun pm pack --dry-run` lists `test/`, `scripts/` or `.github/` |
+| `catalog-drift.yml` | Mondays 06:17 UTC, manual | Compares `src/catalog.ts` with the public `GET /v1/models` (no key) and opens or updates a `catalog-drift` issue listing new, removed, deprecated and repriced models. It cannot detect **privacy-tier** changes (the API has no tier field), so the issue tells you to check new models on near.ai/models by hand. Exit 2 (the check itself broke, including a crash) fails the job instead of passing as "no drift" |
+| `release.yml` | tag `v*` | Checks the tag against `package.json`, runs the checks and tests, `bun publish` (a hyphenated version such as `0.2.0-rc.1` goes to the `next` tag; a re-run after a successful publish is tolerated), creates a GitHub release. `contents: write` is granted to this job only |
+| `dependabot.yml` | weekly / monthly | `bun` and Actions updates. Majors of `@ai-sdk/openai-compatible` (must match opencode's) are ignored |
 
-Before the first release: set `repository` (and `homepage`, `bugs`) in `package.json`, since npm provenance
-requires it and `release.yml` stops without it, and add the `NPM_TOKEN` repository secret.
+**No npm provenance.** `bun publish` cannot generate provenance statements and rejects `--provenance`, so
+releases are published without one. If provenance is required, the options are an `npm publish --provenance`
+step (npm ships on the runner image; it needs `id-token: write`) or attesting the tarball with GitHub
+artifact attestations. Either is a decision to make, not something this repository does today.
 
-Checked locally: `actionlint` is clean, the catalog check was run against a mock server for all three
-outcomes (no drift, drift, check failed), and `npm ci` + typecheck + tests pass on Node 22. Not run on GitHub,
-and not run on Node 24. The actions are pinned to major versions (`@v4`), not commit SHAs.
+Before the first release: add the `NPM_TOKEN` repository secret (`bun publish` reads it as
+`NPM_CONFIG_TOKEN`) and set `repository`, `homepage` and `bugs` in `package.json` (the release job only warns
+when `repository` is missing).
+
+Checked locally on Bun 1.5.0: `actionlint` is clean; every CI step passes on a fresh checkout (including
+failing correctly on a stale `docs/models.md` and on an out-of-sync lockfile); the catalog check was run
+against a mock server for no drift, drift, HTTP error, bad response shape, unreachable host and a crash.
+**Not run on GitHub**, and the publish step has not run at all (`bun publish --dry-run` itself needs a token).
 
 ## Mapping to issue anomalyco/opencode#71548
 
@@ -70,9 +99,9 @@ Not done here (belongs in models.dev): deployment capability metadata (issue sec
 
 ## Verified vs. not verified
 
-- `npm test`: 34 tests (guard with a stub client including tier policy, status tracker, catalog counts,
-  generated-doc drift check). Passing.
-- `tsc --noEmit` is clean against the real `@opencode-ai/plugin`, `@opencode/plugin`,
+- `bun test`: 40 tests (guard with a stub client including tier policy, status tracker, catalog counts,
+  generated-doc drift check, real SDK client construction under Bun). Passing on Bun 1.5.0.
+- `bun run check` (`tsc --noEmit`, TypeScript 7.1.2) is clean against the real `@opencode-ai/plugin`, `@opencode/plugin`,
   `@opentui/*` and `@nearai/inference-sdk` 0.5.0 types, including `tui.ts`.
 - **Not run** inside opencode or against the live NEAR AI gateway. Check on first run:
   1. models.dev model ids match the NEAR AI ids in `docs/models.md` (the provider id `nearai` is confirmed);

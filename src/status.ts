@@ -171,6 +171,7 @@ export class StatusTracker {
   #attested: Attested | undefined
   #last: { id: string; signatureKind?: string; at: number } | undefined
   #heartbeat: ReturnType<typeof setInterval> | undefined
+  #writing: Promise<void> = Promise.resolve()
   readonly #path: string
   readonly #ohttp: boolean
   readonly #mode: string
@@ -243,13 +244,23 @@ export class StatusTracker {
     void this.publish()
   }
 
-  async publish() {
-    try {
-      await writeAtomic(this.#path, JSON.stringify(this.snapshot()))
-    } catch (error) {
-      // A read-only home directory should cost the panel, not the session.
-      this.#debug(`could not publish status: ${error instanceof Error ? error.message : String(error)}`)
-    }
+  /**
+   * Writes are serialized, and each one takes its snapshot when it actually runs. The guard's
+   * callbacks start un-awaited publishes; if those wrote concurrently, `rename` order is not call
+   * order and a stale snapshot could replace a newer one. Queued this way the last write always
+   * carries the latest state, and `await publish()` returns once everything queued before it landed.
+   */
+  publish(): Promise<void> {
+    const write = this.#writing.then(async () => {
+      try {
+        await writeAtomic(this.#path, JSON.stringify(this.snapshot()))
+      } catch (error) {
+        // A read-only home directory should cost the panel, not the session.
+        this.#debug(`could not publish status: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    })
+    this.#writing = write
+    return write
   }
 
   dispose() {

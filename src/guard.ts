@@ -33,9 +33,16 @@ export const SENTINEL_BASE_URL = `https://${SENTINEL_HOST}/v1`
 const NEAR_HOST = /(^|\.)near\.ai$/
 const ALLOWED_PATH = "/chat/completions"
 
+/**
+ * A plain fetch function. Not `typeof fetch`: Bun's global `fetch` type also carries
+ * `preconnect`, which neither the SDK's client nor this guard provides, and which no caller
+ * of a guarded fetch needs.
+ */
+export type FetchFunction = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+
 /** The slice of `InferenceClient` (@nearai/inference-sdk/node) the guard relies on. */
 export interface VerifiedClient {
-  fetch: typeof fetch
+  fetch: FetchFunction
   getBaseUrl(): string
   verify(model: string): Promise<unknown>
   verifyResponse(id: string): Promise<{ signatureKind?: string }>
@@ -110,7 +117,7 @@ export function extractCompletionId(body: string): string | undefined {
   return undefined
 }
 
-function requestUrl(input: Parameters<typeof fetch>[0]): string {
+function requestUrl(input: string | URL | Request): string {
   return typeof input === "string" ? input : input instanceof URL ? input.href : input.url
 }
 
@@ -119,7 +126,7 @@ function requestUrl(input: Parameters<typeof fetch>[0]): string {
  * are accepted, and only Chat Completions: the SDK's E2EE does not cover other
  * endpoints, so anything else is refused instead of being sent unprotected.
  */
-export function retarget(input: Parameters<typeof fetch>[0], base: string): string {
+export function retarget(input: string | URL | Request, base: string): string {
   let url: URL
   try {
     url = new URL(requestUrl(input))
@@ -146,7 +153,7 @@ function modelOf(body: unknown): string | undefined {
   }
 }
 
-export function createGuardedFetch(options: GuardOptions): typeof fetch {
+export function createGuardedFetch(options: GuardOptions): FetchFunction {
   const mode = options.mode ?? "strict"
 
   const block = (prefix: string, reason: string, cause?: unknown) => {

@@ -1,4 +1,4 @@
-import { test } from "node:test"
+import { test } from "bun:test"
 import assert from "node:assert/strict"
 import {
   BLOCKED,
@@ -7,6 +7,7 @@ import {
   createGuardedFetch,
   extractCompletionId,
   retarget,
+  type FetchFunction,
   type ClientKind,
   type GuardOptions,
   type VerifiedClient,
@@ -66,7 +67,7 @@ function stub(o: StubOptions = {}) {
 const guard = (s: ReturnType<typeof stub>, extra: Partial<GuardOptions> = {}) =>
   createGuardedFetch({ getClient: s.getClient, policy: new Set<Tier>(["tee"]), gatewayOnlyTier, ...extra })
 
-const post = (guarded: typeof fetch, model = MODEL, url = URL_CHAT) =>
+const post = (guarded: FetchFunction, model = MODEL, url = URL_CHAT) =>
   guarded(url, { method: "POST", body: JSON.stringify({ model, messages: [] }) })
 
 test("extractCompletionId reads JSON and SSE bodies", () => {
@@ -245,7 +246,7 @@ test("deferred: a good stream completes normally", async () => {
   assert.ok(s.calls.includes("verifyResponse:e2ee:chatcmpl-1"))
 })
 
-test("docs/models.md is generated from the catalog and up to date (run `npm run docs`)", async () => {
+test("docs/models.md is generated from the catalog and up to date (run `bun run docs`)", async () => {
   const { readFile } = await import("node:fs/promises")
   const { renderModelsDoc } = await import("../src/modelsdoc.ts")
   const onDisk = await readFile(new URL("../docs/models.md", import.meta.url), "utf8")

@@ -1,6 +1,6 @@
 # Supported models
 
-<!-- Generated from src/catalog.ts by `npm run docs`. Do not edit by hand. -->
+<!-- Generated from src/catalog.ts by `bun run docs`. Do not edit by hand. -->
 
 Snapshot of https://near.ai/models (65 models, retrieved 2026-12-21). The plugin serves Chat Completions,
 so **57 models** can be used from opencode; the other 8 are listed at the end.

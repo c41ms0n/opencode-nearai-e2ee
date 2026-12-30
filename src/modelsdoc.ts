@@ -24,14 +24,14 @@ const section = (tier: Tier, flag: string) => {
   ].join("\n")
 }
 
-/** docs/models.md, generated from src/catalog.ts. `npm run docs` rewrites it; a test checks it is current. */
+/** docs/models.md, generated from src/catalog.ts. `bun run docs` rewrites it; a test checks it is current. */
 export function renderModelsDoc(): string {
   const unsupported = CATALOG.filter((m) => m.kind !== "chat")
   const chat = CATALOG.filter((m) => m.kind === "chat")
   return [
     "# Supported models",
     "",
-    "<!-- Generated from src/catalog.ts by `npm run docs`. Do not edit by hand. -->",
+    "<!-- Generated from src/catalog.ts by `bun run docs`. Do not edit by hand. -->",
     "",
     `Snapshot of https://near.ai/models (65 models, retrieved 2026-12-21). The plugin serves Chat Completions,`,
     `so **${chat.length} models** can be used from opencode; the other ${unsupported.length} are listed at the end.`,

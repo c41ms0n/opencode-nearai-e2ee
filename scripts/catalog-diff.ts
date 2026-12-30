@@ -101,7 +101,7 @@ export function renderReport(drift: Drift, checkedAt: string): string {
     "2. **Check the privacy tier of every new model by hand on https://near.ai/models.** The API has no",
     "   tier field, so this check cannot detect a model that moved between Private TEE, Private 3P TEE and",
     "   Incognito. A wrong tier can show a weaker guarantee as a stronger one.",
-    "3. Run `npm run docs` to regenerate `docs/models.md`, then `npm test`.",
+    "3. Run `bun run docs` to regenerate `docs/models.md`, then `bun test`.",
     "",
   ].join("\n")
 }

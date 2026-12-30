@@ -1,4 +1,4 @@
-import { test } from "node:test"
+import { test } from "bun:test"
 import assert from "node:assert/strict"
 import { CATALOG } from "../src/catalog.ts"
 import { diffCatalog, hasDrift, parseModels, renderReport, type LiveModel } from "../scripts/catalog-diff.ts"

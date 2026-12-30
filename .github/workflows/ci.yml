@@ -1,5 +1,8 @@
 name: CI
 
+# Bun only: the plugin runs inside opencode, which runs on Bun. Tests and checks run on the
+# latest Bun release, so a Bun regression shows up here before it reaches users.
+
 on:
   push:
     branches: [main]
@@ -15,32 +18,39 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        node: [22, 24]
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: ${{ matrix.node }}
-          cache: npm
+          persist-credentials: false
 
-      - run: npm ci
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: latest
+
+      - run: bun --version
+
+      # Fails if bun.lock is out of date with package.json.
+      - run: bun install --frozen-lockfile
 
       # Type-checks src, tui.ts, tests and scripts against the real opencode plugin types.
-      - run: npm run check
+      - run: bun run check
 
-      - run: npm test
+      # Includes a smoke test that constructs the real @nearai/inference-sdk clients under Bun.
+      - run: bun test
 
       - name: docs/models.md is up to date
         run: |
-          npm run docs
+          bun run docs
           git diff --exit-code -- docs/models.md || {
-            echo "::error::docs/models.md is stale. Run 'npm run docs' and commit the result."
+            echo "::error::docs/models.md is stale. Run 'bun run docs' and commit the result."
             exit 1
           }
 
       - name: Package contents
-        run: npm pack --dry-run
+        run: |
+          bun pm pack --dry-run | tee pack.log
+          if grep -E '^packed .* (test|scripts|\.github)/' pack.log; then
+            echo "::error::The package would ship files that are not meant to be published."
+            exit 1
+          fi

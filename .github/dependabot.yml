@@ -1,6 +1,6 @@
 version: 2
 updates:
-  - package-ecosystem: npm
+  - package-ecosystem: bun
     directory: /
     schedule:
       interval: weekly
@@ -9,15 +9,14 @@ updates:
       # opencode 2 resolves @ai-sdk/openai-compatible at this major; the plugin must match it.
       - dependency-name: "@ai-sdk/openai-compatible"
         update-types: ["version-update:semver-major"]
-      # CI runs Node 22 and 24.
-      - dependency-name: "@types/node"
-        update-types: ["version-update:semver-major"]
     groups:
       opencode-types:
         patterns: ["@opencode-ai/*", "@opencode/*", "@opentui/*", "solid-js"]
       tooling:
-        patterns: ["typescript"]
+        patterns: ["typescript", "@types/bun"]
 
+  # Actions are pinned to full commit SHAs. Dependabot updates the SHA and the trailing
+  # "# vX.Y.Z" comment together, so keep that comment on the same line as the SHA.
   - package-ecosystem: github-actions
     directory: /
     schedule:

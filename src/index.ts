@@ -169,7 +169,9 @@ const plugin: PluginV2 & PluginModule = {
           name: PROVIDER_ID,
           baseURL: SENTINEL_BASE_URL,
           includeUsage: event.options.includeUsage !== false,
-          fetch: guardFor(() => apiKey),
+          // @ai-sdk/openai-compatible types `fetch` as `typeof fetch`, which under Bun's types also
+          // carries `preconnect`. The SDK only ever calls it as a function.
+          fetch: guardFor(() => apiKey) as typeof fetch,
         })
       },
       { providerID: PROVIDER_ID },
